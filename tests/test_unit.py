@@ -194,3 +194,32 @@ def test_open_uses_webbrowser(monkeypatch, capsys):
     desk.main(["open", "https://example.com"])
     assert seen == ["https://example.com"]
     assert "opened https://example.com" in capsys.readouterr().out
+
+
+# --- elements: the UI Automation filter (harvestwright: alla-windows-use, see CHANGELOG) ---
+
+def _node(type_, name="", x=0, y=0, w=10, h=10, enabled=True, offscreen=False):
+    return {"type": type_, "name": name, "x": x, "y": y, "w": w, "h": h, "enabled": enabled, "offscreen": offscreen}
+
+
+def test_filter_elements_keeps_only_clickable():
+    nodes = [_node("Button", "OK", 10, 20, 100, 30), _node("Pane", "frame"), _node("Text", "label"),
+             _node("Button", "Off", enabled=False), _node("Edit", "Hidden", offscreen=True),
+             _node("Button", "Empty", w=0), _node("CheckBox", "Inf", w=float("inf")), _node("Edit", None, 0, 0, 40, 20)]
+    got = desk.filter_elements(nodes)
+    assert [(e["type"], e["name"]) for e in got] == [("Button", "OK"), ("Edit", "")]
+    assert (got[0]["cx"], got[0]["cy"]) == (60, 35)
+
+
+def test_filter_elements_rescales_to_physical_pixels():
+    # UIA reported the window at 100,100 size 400x300 (logical); it is really 150,150 size 600x450.
+    nodes = [_node("Window", "w", 100, 100, 400, 300), _node("Button", "Go", 120, 140, 40, 20)]
+    (e,) = desk.filter_elements(nodes, (150, 150, 600, 450))
+    assert (e["x"], e["y"], e["w"], e["h"], e["cx"], e["cy"]) == (180, 210, 60, 30, 210, 225)
+
+
+def test_elements_not_supported_off_windows(monkeypatch):
+    monkeypatch.setattr(desk.sys, "platform", "linux")
+    with pytest.raises(SystemExit) as e:
+        desk.main(["elements", "x"])
+    assert e.value.code == 2

@@ -11,6 +11,9 @@
   desk.py windows                                        list windows
   desk.py screens                                        list monitors
   desk.py open <url>                                     open a URL in the default browser
+  desk.py elements <title-regex> [--json]                list a window's clickable controls (Windows)
+
+harvestwright: alla-windows-use https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/windows_use_autonomous_agent tier A 2026-12-03
 """
 import argparse
 import os
@@ -220,19 +223,91 @@ def _app_name(w):
         k32.CloseHandle(h)
 
 
-def cmd_focus(a):
-    rx = re.compile(a.pattern, re.I)
+def _find_window(pattern):
+    rx = re.compile(pattern, re.I)
     wins = _windows()
     match = next((w for w in wins if rx.search(w.title)), None) \
         or next((w for w in wins if rx.search(_app_name(w))), None)
     if not match:
-        raise SystemExit(f"no window matches '{a.pattern}'")
+        raise SystemExit(f"no window matches '{pattern}'")
+    return match
+
+
+def cmd_focus(a):
+    match = _find_window(a.pattern)
     if match.isMinimized:
         match.restore()
     if a.max:
         match.maximize()
     match.activate()
     print(f"focused '{match.title}'")
+
+
+# UI Automation filter (idea from Windows-Use, credited in CHANGELOG): keep interactive
+# control types that are enabled, on screen and have a non-empty box.
+INTERACTIVE = {"Button", "CheckBox", "ComboBox", "Edit", "Hyperlink", "ListItem", "MenuItem",
+               "RadioButton", "Slider", "Spinner", "SplitButton", "TabItem", "TreeItem", "Document"}
+
+_UIA_PS = r"""
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$w=[Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new([long]$args[0]))
+$out=@()
+foreach($e in @($w)+@($w.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition))){
+ try{$c=$e.Current;$r=$c.BoundingRectangle
+  $out+=[pscustomobject]@{type=($c.ControlType.ProgrammaticName -replace '^ControlType\.','');name=$c.Name;
+   enabled=$c.IsEnabled;offscreen=$c.IsOffscreen;x=$r.X;y=$r.Y;w=$r.Width;h=$r.Height}}catch{}}
+ConvertTo-Json -Compress -InputObject $out
+"""
+
+
+def filter_elements(nodes, win=None):
+    """Keep interactive, enabled, on-screen nodes with a non-empty box; add a centre.
+
+    With win=(left, top, width, height) in physical pixels, nodes[0] is the window as UIA
+    reports it and every box is rescaled from UIA coordinates to click coordinates.
+    """
+    sx = sy = 1.0
+    ox = oy = wx = wy = 0.0
+    if win and nodes and nodes[0].get("w") and nodes[0].get("h"):
+        root = nodes[0]
+        sx, sy = win[2] / root["w"], win[3] / root["h"]
+        ox, oy, wx, wy = root["x"], root["y"], win[0], win[1]
+    out = []
+    for n in nodes[1:] if win else nodes:
+        w, h = n.get("w") or 0, n.get("h") or 0
+        if n.get("type") not in INTERACTIVE or not n.get("enabled") or n.get("offscreen"):
+            continue
+        if not (0 < w < float("inf") and 0 < h < float("inf")):
+            continue
+        x, y = wx + (n["x"] - ox) * sx, wy + (n["y"] - oy) * sy
+        w, h = w * sx, h * sy
+        out.append({"type": n["type"], "name": n.get("name") or "", "x": round(x), "y": round(y),
+                    "w": round(w), "h": round(h), "cx": round(x + w / 2), "cy": round(y + h / 2)})
+    return out
+
+
+def cmd_elements(a):
+    if sys.platform != "win32":
+        print("elements: not supported on this OS (Windows UI Automation only)", file=sys.stderr)
+        raise SystemExit(2)
+    import json
+    import subprocess
+    w = _find_window(a.pattern)
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                        "& {" + _UIA_PS + "} " + str(int(w.getHandle()))],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise SystemExit(f"UI Automation failed: {r.stderr.strip()[:300]}")
+    nodes = json.loads(r.stdout)
+    nodes = nodes if isinstance(nodes, list) else [nodes]
+    els = filter_elements(nodes, (w.left, w.top, w.width, w.height))
+    if a.json:
+        print(json.dumps(els, ensure_ascii=False))
+        return
+    for i, e in enumerate(els):
+        print(f"{i:>3} {e['type']:<10} \"{e['name']}\"  {e['x']},{e['y']},{e['w']},{e['h']}  centre {e['cx']},{e['cy']}")
+    if not els:
+        print(f"no controls exposed in '{w.title}' (canvas or custom-drawn app?): use shot")
 
 
 def cmd_open(a):
@@ -273,6 +348,8 @@ def build_parser():
     s = sub.add_parser("focus"); s.add_argument("pattern"); s.add_argument("--max", action="store_true"); s.set_defaults(f=cmd_focus)
     sub.add_parser("windows").set_defaults(f=cmd_windows)
     sub.add_parser("screens").set_defaults(f=cmd_screens)
+    s = sub.add_parser("elements"); s.add_argument("pattern"); s.add_argument("--json", action="store_true")
+    s.set_defaults(f=cmd_elements)
     s = sub.add_parser("open"); s.add_argument("url"); s.set_defaults(f=cmd_open)
     return p
 

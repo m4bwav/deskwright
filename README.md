@@ -24,6 +24,7 @@ pip install git+https://github.com/m4bwav/deskwright
 | `desk focus <regex> [--max]` | Bring the first window whose title or app matches to the front. |
 | `desk windows` | List windows with bounds. |
 | `desk screens` | List monitors with bounds. |
+| `desk elements <regex> [--json]` | Windows: list the window's clickable controls (type, name, box, centre in click pixels) via UI Automation. Click a centre instead of reading a screenshot; an empty list means a canvas or custom-drawn app, so use `shot`. |
 | `desk open <url>` | Open a URL in the default browser. |
 
 Screenshot pixels map 1:1 to click coordinates at `--scale 1`; divide by the scale otherwise. On Windows the script is per-monitor DPI aware, so coordinates are physical pixels.
@@ -33,7 +34,8 @@ Screenshot pixels map 1:1 to click coordinates at `--scale 1`; divide by the sca
 ```sh
 desk open https://example.com
 desk focus example --max
-desk shot --window --scale 0.5     # look
+desk elements example               # named controls first (Windows)
+desk shot --window --scale 0.5     # look, when elements lists nothing
 desk click 640 420                 # act
 desk shot --window --scale 0.5     # check
 ```
