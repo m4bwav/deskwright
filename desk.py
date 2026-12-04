@@ -224,7 +224,10 @@ def _app_name(w):
 
 
 def _find_window(pattern):
-    rx = re.compile(pattern, re.I)
+    try:
+        rx = re.compile(pattern, re.I)
+    except re.error as e:
+        raise SystemExit(f"bad window regex {pattern!r}: {e}")
     wins = _windows()
     match = next((w for w in wins if rx.search(w.title)), None) \
         or next((w for w in wins if rx.search(_app_name(w))), None)
