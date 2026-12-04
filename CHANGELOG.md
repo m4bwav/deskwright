@@ -1,4 +1,5 @@
 # Changelog
+<!-- harvestwright: alla-windows-use https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/windows_use_autonomous_agent tier A 2026-12-03 -->
 
 ## 0.4.0 (2026-12-03)
 

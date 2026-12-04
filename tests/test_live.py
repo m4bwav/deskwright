@@ -3,6 +3,7 @@
 They move the mouse and type, so they are skipped unless DESKWRIGHT_LIVE=1.
 Run on an unlocked desktop and do not touch the mouse or keyboard meanwhile.
 """
+# elements tests: harvestwright: alla-windows-use https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/windows_use_autonomous_agent tier A 2026-12-03
 import json
 import os
 import subprocess

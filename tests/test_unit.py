@@ -1,4 +1,5 @@
 """Unit tests: no desktop needed. Run anywhere, including CI."""
+# elements tests: harvestwright: alla-windows-use https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/windows_use_autonomous_agent tier A 2026-12-03
 import subprocess
 import sys
 from pathlib import Path
