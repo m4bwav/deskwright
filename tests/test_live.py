@@ -3,6 +3,7 @@
 They move the mouse and type, so they are skipped unless DESKWRIGHT_LIVE=1.
 Run on an unlocked desktop and do not touch the mouse or keyboard meanwhile.
 """
+# elements tests: harvestwright: alla-windows-use https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/windows_use_autonomous_agent tier A 2026-12-03
 import json
 import os
 import subprocess
@@ -273,3 +274,31 @@ def test_focus_by_exe_name(target):
     desk("focus", "notepad|explorer", check=False)
     out = desk("focus", exe.replace(".", r"\.")).stdout
     assert "focused" in out
+
+
+# --- elements: UI Automation listing against a WPF window with named controls ---
+
+@pytest.mark.skipif(sys.platform != "win32", reason="UI Automation is Windows only")
+def test_elements_finds_named_controls(tmp_path):
+    state = tmp_path / "wpf.json"
+    proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-File", str(Path(__file__).with_name("target_wpf.ps1")), str(state)])
+    try:
+        end = time.time() + 20
+        while not state.exists() and time.time() < end:
+            time.sleep(0.2)
+        time.sleep(0.5)
+        truth = json.loads(state.read_text(encoding="utf-8-sig"))["controls"]
+        els = json.loads(desk("elements", "deskwright-wpf", "--json").stdout)
+        by_name = {e["name"]: e for e in els}
+        for name in ("Apply", "Cancel", "Reset", "Remember me", "Query"):
+            x, y, w, h = truth[name]
+            e = by_name[name]
+            assert abs(e["cx"] - (x + w / 2)) < 3 and abs(e["cy"] - (y + h / 2)) < 3, (name, e, truth[name])
+        assert "Disabled" not in by_name
+        desk("click", by_name["Reset"]["cx"], by_name["Reset"]["cy"])
+        end = time.time() + 5
+        while time.time() < end and "Reset" not in json.loads(state.read_text(encoding="utf-8-sig")).get("clicked", []):
+            time.sleep(0.2)
+        assert "Reset" in json.loads(state.read_text(encoding="utf-8-sig"))["clicked"]
+    finally:
+        proc.kill()

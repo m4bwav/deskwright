@@ -1,6 +1,6 @@
 [project]
 name = "deskwright"
-version = "0.3.0"
+version = "0.4.0"
 description = "See and drive a desktop from a shell: screenshots, clicks, keys, windows. Windows, macOS, Linux/X11."
 readme = "README.md"
 license = "MIT"
