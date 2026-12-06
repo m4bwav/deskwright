@@ -1,0 +1,11 @@
+{
+ "logo": {
+  "source": "deskwright_22.png",
+  "size": "512x512",
+  "favicon": "16/32/48 from logo",
+  "date": "2026-12-05",
+  "prompt": "flat vector app icon, a computer monitor with a mouse cursor arrow, orange and navy colors, simple shapes, thick outlines, centered on a plain dark background, no text, no letters",
+  "seed": 22,
+  "model": "Z-Image Turbo (z_image_turbo_bf16), qwen_3_4b, ae; 9 steps res_multistep cfg 1"
+ }
+}
