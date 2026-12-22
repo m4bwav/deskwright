@@ -125,8 +125,9 @@ def describe_change(regions, settle, origin=(0, 0), limit=3):
                 "take a shot and aim elsewhere, or wait if the app is slow")
     boxes = ", ".join(f"{w}x{h} at {x + origin[0]},{y + origin[1]}" for x, y, w, h in regions[:limit])
     more = f" and {len(regions) - limit} more" if len(regions) > limit else ""
-    if all(w <= CARET[0] and h <= CARET[1] for _, _, w, h in regions):
-        return f"only a caret-sized spot changed ({boxes}{more}): perhaps just a blinking caret"
+    # A blink is one spot. Two spots can be a caret that moved, which is a real effect.
+    if len(regions) == 1 and regions[0][2] <= CARET[0] and regions[0][3] <= CARET[1]:
+        return f"only a caret-sized spot changed ({boxes}): perhaps just a blinking caret"
     return f"screen changed: {boxes}{more}"
 
 

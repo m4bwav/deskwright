@@ -64,7 +64,7 @@ The live tests open a small window that records exactly what it receives (text, 
 ## Known limits
 
 - `type` sends about 50 characters a second; slow apps drop keys if pushed faster.
-- `--check` sees pixels, not causes. "Unchanged" means every pixel is the same. "Changed" can also be a clock, a video or another window, so read where the boxes are. It cannot tell a slow app from a missed click. In `desk.py` only, not in `desk.ps1`.
+- `--check` sees pixels, not causes. "Unchanged" means every pixel is the same. "Changed" can also be a clock, a video or another window, so read where the boxes are. One small real change (a radio dot, a typed `.`, a thin selection bar) reads as a possible caret too, so look at that box before you decide the action missed. It cannot tell a slow app from a missed click. In `desk.py` only, not in `desk.ps1`.
 - `focus` matches top-level windows. Tabbed apps (Notepad, browsers) share one window, so screenshot to confirm the right tab is in front before keys like `ctrl+w`.
 
 ## Platform notes

@@ -257,6 +257,15 @@ def test_describe_change_says_what_to_do():
     assert desk.describe_change([(10, 10, 13, 13)], 0.6) == "screen changed: 13x13 at 10,10"
 
 
+@pytest.mark.parametrize("spots", [
+    [(330, 122, 1, 17), (520, 122, 1, 17)],              # the caret moved: a click in text that worked
+    [(20 * i, 50, 4, 4) for i in range(40)],
+])
+def test_describe_change_two_or_more_spots_are_not_a_blink(spots):
+    line = desk.describe_change(spots, 0.6)
+    assert line.startswith("screen changed: ") and "caret" not in line
+
+
 def test_describe_change_uses_click_pixels_and_limits_the_list():
     line = desk.describe_change([(10, 20, 50, 50)] * 5, 0.6, origin=(-1920, 0))
     assert line.count("50x50 at -1910,20") == 3 and line.endswith("and 2 more")
