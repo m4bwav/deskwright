@@ -224,3 +224,90 @@ def test_elements_not_supported_off_windows(monkeypatch):
     with pytest.raises(SystemExit) as e:
         desk.main(["elements", "x"])
     assert e.value.code == 2
+
+
+# --- --check: did the screen change? ---
+# harvestwright: timetravelcontainer-repo https://github.com/NVlabs/TimeTravelContainer tier A 2026-12-22
+
+def _screen(*boxes, size=(400, 300)):
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", size, (250, 250, 250))
+    for (x, y, w, h), colour in boxes:
+        ImageDraw.Draw(img).rectangle((x, y, x + w - 1, y + h - 1), fill=colour)
+    return img
+
+
+def test_changed_regions_same_screen():
+    assert desk.changed_regions(_screen(), _screen()) == []
+
+
+@pytest.mark.parametrize("x,y", [(0, 0), (15, 15), (16, 16), (399, 299), (399, 0), (200, 299)])
+def test_changed_regions_finds_one_pixel_by_one_step(x, y):
+    assert desk.changed_regions(_screen(), _screen(((x, y, 1, 1), (250, 250, 249)))) == [(x, y, 1, 1)]
+
+
+def test_changed_regions_separates_a_clock_from_a_menu():
+    after = _screen(((350, 5, 30, 10), "black"), ((40, 100, 120, 90), "gray"))
+    assert desk.changed_regions(_screen(), after) == [(40, 100, 120, 90), (350, 5, 30, 10)]
+
+
+def test_describe_change_says_what_to_do():
+    assert "screen unchanged after 0.6 s" in desk.describe_change([], 0.6)
+    assert "caret-sized" in desk.describe_change([(10, 10, 2, 18)], 0.6)
+    assert desk.describe_change([(10, 10, 13, 13)], 0.6) == "screen changed: 13x13 at 10,10"
+
+
+def test_describe_change_uses_click_pixels_and_limits_the_list():
+    line = desk.describe_change([(10, 20, 50, 50)] * 5, 0.6, origin=(-1920, 0))
+    assert line.count("50x50 at -1910,20") == 3 and line.endswith("and 2 more")
+
+
+class _FakeDesktop:
+    """Stands in for the screen: act() swaps the picture."""
+    def __init__(self, monkeypatch, after):
+        self.now, self.after, self.acted = _screen(), after, 0
+        monkeypatch.setattr(desk, "_frame", lambda: (self.now, (0, 0)))
+        monkeypatch.setattr(desk.time, "sleep", lambda s: None)
+
+    def act(self, *_):
+        self.acted += 1
+        self.now = self.after
+
+
+@pytest.mark.parametrize("after,said", [(_screen(), "screen unchanged"),
+                                        (_screen(((5, 5, 40, 40), "red")), "screen changed: 40x40 at 5,5"),
+                                        (_screen(size=(300, 300)), "monitor layout")])
+def test_type_check_reports(monkeypatch, capsys, after, said):
+    d = _FakeDesktop(monkeypatch, after)
+    monkeypatch.setattr(desk, "_type", d.act)
+    desk.main(["type", "x", "--check"])
+    out = capsys.readouterr().out
+    assert d.acted == 1 and out.startswith("typed; ") and said in out
+
+
+def test_check_after_the_action_never_raises(monkeypatch, capsys):
+    frames = iter([(_screen(), (0, 0))])
+
+    def frame():
+        try:
+            return next(frames)
+        except StopIteration:
+            raise OSError("no display") from None
+    monkeypatch.setattr(desk, "_frame", frame)
+    monkeypatch.setattr(desk, "_type", lambda t: None)
+    desk.main(["type", "x", "--check", "--settle", "0"])
+    assert "could not look again to check: no display" in capsys.readouterr().out
+
+
+def test_without_check_no_screen_is_read(monkeypatch, capsys):
+    monkeypatch.setattr(desk, "_frame", lambda: pytest.fail("looked at the screen"))
+    monkeypatch.setattr(desk, "_type", lambda t: None)
+    desk.main(["type", "x"])
+    assert capsys.readouterr().out == "typed\n"
+
+
+@pytest.mark.parametrize("s", ["-1", "nan", "inf", "61"])
+def test_check_rejects_bad_settle(monkeypatch, s):
+    monkeypatch.setattr(desk, "_type", lambda t: pytest.fail("acted"))
+    with pytest.raises(SystemExit):
+        desk.main(["type", "x", "--check", "--settle", s])

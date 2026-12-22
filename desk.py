@@ -13,7 +13,10 @@
   desk.py open <url>                                     open a URL in the default browser
   desk.py elements <title-regex> [--json]                list a window's clickable controls (Windows)
 
+  click, scroll, type and keys take --check: say whether the screen changed, and where
+
 harvestwright: alla-windows-use https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/windows_use_autonomous_agent tier A 2026-12-03
+harvestwright: timetravelcontainer-repo https://github.com/NVlabs/TimeTravelContainer tier A 2026-12-22
 """
 import argparse
 import os
@@ -78,6 +81,80 @@ def cmd_shot(a):
             print(f"{p}  screen {i}  {m['width']}x{m['height']} at {m['left']},{m['top']}  scale {a.scale}")
 
 
+# Did the action do anything? (idea from TimeTravelContainer's desktop tool, credited in ai-docs/log)
+CELL = 16        # changed pixels closer than about this belong to one region
+CARET = (4, 80)  # a region at most this wide and high can be a blinking text caret
+
+
+def changed_regions(before, after):
+    """Boxes (x, y, w, h) of what differs between two same-size images, largest first."""
+    from PIL import ImageChops
+    r, g, b = ImageChops.difference(before.convert("RGB"), after.convert("RGB")).split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v else 0)
+    if not mask.getbbox():
+        return []
+    cells = mask.reduce(CELL)
+    cols, rows = cells.size
+    raw = cells.tobytes()
+    todo = {i for i, v in enumerate(raw) if v}
+    out = []
+    while todo:
+        stack = [todo.pop()]
+        group = list(stack)
+        while stack:
+            cy, cx = divmod(stack.pop(), cols)
+            for ny in range(max(0, cy - 1), min(rows, cy + 2)):
+                for nx in range(max(0, cx - 1), min(cols, cx + 2)):
+                    k = ny * cols + nx
+                    if k in todo:
+                        todo.remove(k)
+                        stack.append(k)
+                        group.append(k)
+        xs, ys = [k % cols for k in group], [k // cols for k in group]
+        left, top = min(xs) * CELL, min(ys) * CELL
+        box = mask.crop((left, top, min(mask.width, (max(xs) + 1) * CELL),
+                         min(mask.height, (max(ys) + 1) * CELL))).getbbox()
+        out.append((left + box[0], top + box[1], box[2] - box[0], box[3] - box[1]))
+    return sorted(out, key=lambda b: (-b[2] * b[3], b[1], b[0]))
+
+
+def describe_change(regions, settle, origin=(0, 0), limit=3):
+    """One line for the agent; boxes are in click pixels."""
+    if not regions:
+        return (f"screen unchanged after {settle:g} s: no visible effect. Do not repeat it; "
+                "take a shot and aim elsewhere, or wait if the app is slow")
+    boxes = ", ".join(f"{w}x{h} at {x + origin[0]},{y + origin[1]}" for x, y, w, h in regions[:limit])
+    more = f" and {len(regions) - limit} more" if len(regions) > limit else ""
+    if all(w <= CARET[0] and h <= CARET[1] for _, _, w, h in regions):
+        return f"only a caret-sized spot changed ({boxes}{more}): perhaps just a blinking caret"
+    return f"screen changed: {boxes}{more}"
+
+
+def _frame():
+    from PIL import Image
+    with _grabber() as s:
+        m = s.monitors[0]  # the whole virtual desktop
+        raw = s.grab(m)
+        return Image.frombytes("RGB", raw.size, raw.rgb), (m["left"], m["top"])
+
+
+def _checked(a, act):
+    """Run act(); with --check, compare the screen before and after it. Returns text to append."""
+    if not a.check:
+        act()
+        return ""
+    before, origin = _frame()
+    act()
+    time.sleep(a.settle)
+    try:
+        after, _ = _frame()
+    except Exception as e:  # the action already happened, so report instead of failing
+        return f"; could not look again to check: {e}"
+    if before.size != after.size:
+        return "; screen changed: the monitor layout is different"
+    return "; " + describe_change(changed_regions(before, after), a.settle, origin)
+
+
 def _mouse():
     from pynput.mouse import Controller, Button
     return Controller(), Button
@@ -92,18 +169,19 @@ def cmd_move(a):
 def cmd_click(a):
     m, Button = _mouse()
     m.position = (a.x, a.y)
-    time.sleep(0.1)
-    m.click(Button.right if a.right else Button.left, 2 if a.double else 1)
-    print(f"clicked {a.x},{a.y}")
+    # With --check, let the hover highlight finish first, so it does not count as the click's effect.
+    time.sleep(0.3 if a.check else 0.1)
+    said = _checked(a, lambda: m.click(Button.right if a.right else Button.left, 2 if a.double else 1))
+    print(f"clicked {a.x},{a.y}{said}")
 
 
 def cmd_scroll(a):
     m, _ = _mouse()
     if a.at:
         m.position = tuple(a.at)
-        time.sleep(0.05)
-    m.scroll(0, a.n)
-    print(f"scrolled {a.n}")
+        time.sleep(0.3 if a.check else 0.05)
+    said = _checked(a, lambda: m.scroll(0, a.n))
+    print(f"scrolled {a.n}{said}")
 
 
 def utf16_units(text):
@@ -145,13 +223,16 @@ def _type_windows(text):
         time.sleep(0.02)
 
 
-def cmd_type(a):
+def _type(text):
     if sys.platform == "win32":
-        _type_windows(a.text)
+        _type_windows(text)
     else:
         from pynput.keyboard import Controller
-        Controller().type(a.text)
-    print("typed")
+        Controller().type(text)
+
+
+def cmd_type(a):
+    print("typed" + _checked(a, lambda: _type(a.text)))
 
 
 def _key(name):
@@ -167,17 +248,21 @@ def _key(name):
     raise SystemExit(f"unknown key: {name}")
 
 
-def cmd_keys(a):
+def _press(combos):
     from pynput.keyboard import Controller
     kb = Controller()
-    for combo in a.combos:
+    for combo in combos:
         keys = [_key(k) for k in parse_combo(combo)]
         for k in keys:
             kb.press(k)
         for k in reversed(keys):
             kb.release(k)
         time.sleep(0.05)
-    print("pressed " + " ".join(a.combos))
+
+
+def cmd_keys(a):
+    said = _checked(a, lambda: _press(a.combos))
+    print("pressed " + " ".join(a.combos) + said)
 
 
 def _windows():
@@ -349,6 +434,10 @@ def build_parser():
     s = sub.add_parser("type"); s.add_argument("text"); s.set_defaults(f=cmd_type)
     s = sub.add_parser("keys"); s.add_argument("combos", nargs="+"); s.set_defaults(f=cmd_keys)
     s = sub.add_parser("focus"); s.add_argument("pattern"); s.add_argument("--max", action="store_true"); s.set_defaults(f=cmd_focus)
+    for name in ("click", "scroll", "type", "keys"):
+        sub.choices[name].add_argument("--check", action="store_true", help="say whether the screen changed, and where")
+        sub.choices[name].add_argument("--settle", type=float, default=0.6, metavar="S",
+                                       help="seconds to wait before the second look (default 0.6)")
     sub.add_parser("windows").set_defaults(f=cmd_windows)
     sub.add_parser("screens").set_defaults(f=cmd_screens)
     s = sub.add_parser("elements"); s.add_argument("pattern"); s.add_argument("--json", action="store_true")
@@ -367,6 +456,8 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
     if a.cmd == "shot" and a.scale <= 0:
         raise SystemExit("--scale must be positive")
+    if getattr(a, "check", False) and not 0 <= a.settle <= 60:
+        raise SystemExit("--settle must be between 0 and 60 seconds")
     a.f(a)
 
 

@@ -302,3 +302,11 @@ def test_elements_finds_named_controls(tmp_path):
         assert "Reset" in json.loads(state.read_text(encoding="utf-8-sig"))["clicked"]
     finally:
         proc.kill()
+
+
+# --- --check ---
+# harvestwright: timetravelcontainer-repo https://github.com/NVlabs/TimeTravelContainer tier A 2026-12-22
+
+def test_check_sees_typing(target):
+    target.focus_text()
+    assert "screen changed" in desk("type", "hello", "--check").stdout
