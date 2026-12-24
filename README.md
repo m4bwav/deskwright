@@ -23,6 +23,7 @@ pip install git+https://github.com/m4bwav/deskwright
 | `desk scroll N [--at X Y]` | Scroll N notches, negative is down. |
 | `desk type "text"` | Type literal text. |
 | `desk keys ctrl+l enter` | Press key combos in order (`ctrl`, `alt`, `shift`, `cmd`/`win`, `tab`, `esc`, `f5`, letters...). |
+| `--check [--settle S]` on `click`, `scroll`, `type`, `keys` | Compare the whole desktop before and `S` seconds after (default 0.6) and add one line: unchanged, only a caret-sized spot, or the boxes that changed in click pixels. No image to read. |
 | `desk focus <regex> [--max]` | Bring the first window whose title or app matches to the front. |
 | `desk windows` | List windows with bounds. |
 | `desk screens` | List monitors with bounds. |
@@ -38,8 +39,16 @@ desk open https://example.com
 desk focus example --max
 desk elements example               # named controls first (Windows)
 desk shot --window --scale 0.5     # look, when elements lists nothing
-desk click 640 420                 # act
-desk shot --window --scale 0.5     # check
+desk click 640 420 --check         # act, and hear whether anything happened
+desk shot --window --scale 0.5     # look again when the line says something changed
+```
+
+`click --check` prints one of these:
+
+```
+clicked 640,420; screen unchanged after 0.6 s: no visible effect. Do not repeat it; take a shot and aim elsewhere, or wait if the app is slow
+clicked 640,420; only a caret-sized spot changed (2x18 at 412,300): perhaps just a blinking caret
+clicked 640,420; screen changed: 320x240 at 600,430
 ```
 
 ## Tests
@@ -55,6 +64,7 @@ The live tests open a small window that records exactly what it receives (text, 
 ## Known limits
 
 - `type` sends about 50 characters a second; slow apps drop keys if pushed faster.
+- `--check` sees pixels, not causes. "Unchanged" means every pixel is the same. "Changed" can also be a clock, a video or another window, so read where the boxes are. One small real change (a radio dot, a typed `.`, a thin selection bar) reads as a possible caret too, so look at that box before you decide the action missed. It cannot tell a slow app from a missed click. In `desk.py` only, not in `desk.ps1`.
 - `focus` matches top-level windows. Tabbed apps (Notepad, browsers) share one window, so screenshot to confirm the right tab is in front before keys like `ctrl+w`.
 
 ## Platform notes
